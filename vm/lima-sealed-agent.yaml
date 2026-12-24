@@ -1,0 +1,54 @@
+# sealed-agent-hub — Mount-Free macOS Lima VM Appliance Recipe (v0.1.0-alpha)
+# Zero host filesystem shares (mounts: []), zero host credential exposure,
+# and default-deny nftables egress permitting ONLY the 3 host loopback doors:
+#   - 192.168.5.2:18801 (Door 1: Host Model Key Forwarder + Local Fallback)
+#   - 192.168.5.2:18802 (Door 2: Seen-First Provenance MCP & Web-Read Gateway)
+#   - 192.168.5.2:18803 (Door 3: Allowlisted HTTPS Sites Proxy)
+
+vmType: "vz"
+os: "Linux"
+arch: "default"
+
+images:
+  - location: "https://cloud-images.ubuntu.com/releases/24.04/release/ubuntu-24.04-server-cloudimg-arm64.img"
+    arch: "aarch64"
+  - location: "https://cloud-images.ubuntu.com/releases/24.04/release/ubuntu-24.04-server-cloudimg-amd64.img"
+    arch: "x86_64"
+
+cpus: 4
+memory: "8GiB"
+disk: "32GiB"
+
+# HARD ISOLATION INVARIANT: Never mount host $HOME, /tmp, or workspace directories into the agent VM.
+mounts: []
+
+ssh:
+  localPort: 0
+  loadDotSSHPubKeys: false
+  forwardAgent: false
+  forwardX11: false
+
+containerd:
+  system: false
+  user: false
+
+networks:
+  - lima: user-v2
+
+hostResolver:
+  enabled: false
+
+provision:
+  - mode: system
+    script: |
+      #!/bin/bash
+      set -eux -o pipefail
+      export DEBIAN_FRONTEND=noninteractive
+      apt-get update
+      apt-get install -y --no-install-recommends nftables python3 ca-certificates curl
+      systemctl enable nftables
+      # Enforce default-deny 3-door egress firewall after provisioning completes
+      if [ -f /etc/sealed-agent/nftables-sealed-egress.nft ]; then
+        nft -f /etc/sealed-agent/nftables-sealed-egress.nft
+        cp /etc/sealed-agent/nftables-sealed-egress.nft /etc/nftables.conf
+      fi

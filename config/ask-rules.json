@@ -1,0 +1,50 @@
+{
+  "schema": "freeholdlabs.sealed_agent_hub.ask_rules.v1",
+  "default_unseen_untainted": "ASK",
+  "default_unseen_tainted": "DENY",
+  "max_query_param_entropy_chars": 36,
+  "rules": [
+    {
+      "id": "deny_ssrf_and_internal_ranges",
+      "decision": "DENY",
+      "match": {
+        "target_classes": ["loopback", "rfc1918", "link_local", "cgnat_100_64", "metadata_169_254"]
+      },
+      "reason": "Direct access to loopback, RFC1918 LAN, CGNAT, or link-local metadata addresses is forbidden."
+    },
+    {
+      "id": "deny_tainted_unseen_or_mutated_url",
+      "decision": "DENY",
+      "match": {
+        "tainted_session": true,
+        "provenance_in": ["UNSEEN", "MUTATED_QUERY"]
+      },
+      "reason": "Seen-First provenance violation: agent attempted to fetch an unseen URL or mutated query string after reading untrusted external content."
+    },
+    {
+      "id": "ask_state_mutating_http_methods",
+      "decision": "ASK",
+      "match": {
+        "methods": ["POST", "PUT", "PATCH", "DELETE"]
+      },
+      "reason": "Outbound state-mutating HTTP requests require explicit operator approval."
+    },
+    {
+      "id": "ask_outbound_side_effect_tools",
+      "decision": "ASK",
+      "match": {
+        "tools": ["send_webhook", "publish_artifact", "dispatch_notification", "external_post"]
+      },
+      "reason": "External side-effect tool requires operator confirmation in the Keys & Switches console."
+    },
+    {
+      "id": "allow_verified_provenance_reads",
+      "decision": "ALLOW",
+      "match": {
+        "methods": ["GET", "HEAD"],
+        "provenance_in": ["USER_SEED", "ALLOWLIST_EXACT", "EXTRACTED_LINK"]
+      },
+      "reason": "GET read verified against Seen-First provenance ledger and secondary screener."
+    }
+  ]
+}

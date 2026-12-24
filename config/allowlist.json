@@ -1,0 +1,12 @@
+{
+  "schema": "freeholdlabs.sealed_agent_hub.allowlist.v1",
+  "allow_wildcards": false,
+  "allow_ip_literals": false,
+  "allowed_ports": [443],
+  "allowed_domains": [
+    "docs.python.org",
+    "peps.python.org",
+    "datatracker.ietf.org",
+    "pypi.org"
+  ]
+}

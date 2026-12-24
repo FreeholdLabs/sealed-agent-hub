@@ -1,0 +1,56 @@
+#!/usr/sbin/nft -f
+# sealed-agent-hub — Default-Deny Guest VM Egress Firewall (v0.1.0-alpha)
+# Blocks all direct WAN egress, raw UDP/DNS exfiltration, cloud metadata IPs,
+# and RFC1918/CGNAT lateral movement. Exposes ONLY the 3 host gateway doors:
+#   - TCP 18801 : Host-Side Model Key Forwarder (+ Automatic Local Fallback)
+#   - TCP 18802 : Seen-First Provenance MCP Tools & Web-Read Gateway
+#   - TCP 18803 : Allowlisted HTTPS Sites Proxy
+
+flush ruleset
+
+table inet sealed_egress {
+    set host_gateways {
+        type ipv4_addr
+        # 192.168.5.2 = macOS Lima user-v2 host gateway
+        # 10.0.2.2    = QEMU SLIRP host gateway (plus 10.0.2.101-103 guestfwd aliases)
+        elements = { 192.168.5.2, 10.0.2.2, 10.0.2.101, 10.0.2.102, 10.0.2.103 }
+    }
+
+    set sealed_three_doors {
+        type inet_service
+        elements = { 18801, 18802, 18803 }
+    }
+
+    chain input {
+        type filter hook input priority 0; policy drop;
+        iifname "lo" accept
+        ct state established,related accept
+        ct state invalid drop
+    }
+
+    chain forward {
+        type filter hook forward priority 0; policy drop;
+    }
+
+    chain output {
+        type filter hook output priority 0; policy drop;
+
+        # 1. Guest loopback permitted for intra-VM processes
+        oifname "lo" accept
+        ct state established,related accept
+        ct state invalid drop
+
+        # 2. Hard block link-local / cloud metadata SSRF and DNS UDP tunnelling
+        ip daddr 169.254.0.0/16 counter drop
+        ip6 daddr fe80::/10 counter drop
+        meta l4proto udp th dport 53 counter drop
+        meta l4proto tcp th dport 53 counter drop
+
+        # 3. Permit ONLY TCP to the host loopback gateway on the 3 audited doors
+        ip daddr @host_gateways tcp dport @sealed_three_doors ct state new accept
+
+        # 4. Log and drop every other outbound packet (WAN, RFC1918 LAN, CGNAT 100.64.0.0/10)
+        limit rate 10/minute log prefix "SEALED_EGRESS_DROP: " level warn
+        counter drop
+    }
+}
